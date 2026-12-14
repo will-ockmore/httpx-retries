@@ -155,6 +155,18 @@ def test_unretryable_status_code(mock_responses: MockResponse) -> None:
     assert mock_sleep.call_count == 0
 
 
+@pytest.mark.parametrize("retry", [Retry(allowed_methods=[]), Retry(status_forcelist=[])])
+def test_empty_retry_filters(mock_responses: MockResponse, retry: Retry) -> None:
+    mock_sleep, status_code_sequences = mock_responses
+    url = "https://example.com/busy"
+    status_code_sequences[url] = status_codes([(503, None), (200, None)])
+
+    with httpx.Client(transport=RetryTransport(retry=retry)) as client:
+        assert client.get(url).status_code == 503
+
+    mock_sleep.assert_not_called()
+
+
 def test_unretryable_method(mock_responses: MockResponse) -> None:
     mock_sleep, status_code_sequences = mock_responses
     status_code_sequences["https://example.com/fail"] = status_codes([(429, None), (200, None)])

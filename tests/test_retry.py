@@ -573,6 +573,13 @@ def test_copy_with_no_args_equals_original() -> None:
     assert copy.retryable_exceptions == retry.retryable_exceptions
 
 
+def test_increment_preserves_empty_retry_filters() -> None:
+    retry = Retry(allowed_methods=iter([]), status_forcelist=iter([]))
+    incremented = retry.increment()
+    assert not incremented.is_retryable_method("GET")
+    assert not incremented.is_retryable_status_code(503)
+
+
 def test_copy_with_can_set_total_timeout_to_none() -> None:
     retry = Retry(total=5, total_timeout=10.0)
     copy = retry.copy_with(total_timeout=None)

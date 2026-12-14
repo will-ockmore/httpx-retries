@@ -55,9 +55,9 @@ class Retry:
         respect_retry_after_header (bool, optional): Whether to respect the Retry-After header in HTTP responses
             when deciding how long to wait before retrying.
         allowed_methods (Iterable[http.HTTPMethod, str], optional): The HTTP methods that can be retried. Defaults to
-            ["HEAD", "GET", "PUT", "DELETE", "OPTIONS", "TRACE"].
+            ["HEAD", "GET", "PUT", "DELETE", "OPTIONS", "TRACE"]. An empty iterable disables retries for all methods.
         status_forcelist (Iterable[http.HTTPStatus, int], optional): The HTTP status codes that can be retried.
-            Defaults to [429, 502, 503, 504].
+            Defaults to [429, 502, 503, 504]. Pass an empty iterable to disable status-based retries.
         retry_on_exceptions (Iterable[type[httpx.HTTPError]], optional): The HTTP exceptions that can be retried.
             Defaults to [httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError].
         backoff_jitter (float, optional): The amount of jitter to add to the backoff time, between 0 and 1.
@@ -141,9 +141,9 @@ class Retry:
         self.validate_response = validate_response
 
         self.allowed_methods: frozenset[str] = frozenset(
-            method.upper() for method in (allowed_methods or self.RETRYABLE_METHODS)
+            method.upper() for method in (self.RETRYABLE_METHODS if allowed_methods is None else allowed_methods)
         )
-        self.status_forcelist = frozenset((status_forcelist or self.RETRYABLE_STATUS_CODES))
+        self.status_forcelist = frozenset(self.RETRYABLE_STATUS_CODES if status_forcelist is None else status_forcelist)
         self.retryable_exceptions = (
             self.RETRYABLE_EXCEPTIONS if retry_on_exceptions is None else tuple(retry_on_exceptions)
         )
