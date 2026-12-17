@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Support Trio during asynchronous retry sleeps, including backoff delays and cancellation ([#84](https://github.com/will-ockmore/httpx-retries/pull/84)).
 
+### Fixed
+- Close the response stream when `validate_response` raises an error that will not be retried, including when an asynchronous validator is cancelled ([#83](https://github.com/will-ockmore/httpx-retries/pull/83)).
+
 ## [0.6.0] - 2026-07-06
 
 ### Added
