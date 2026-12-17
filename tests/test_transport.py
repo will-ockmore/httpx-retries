@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import time
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
 
 import httpx
@@ -101,6 +101,29 @@ class MockTransport(httpx.BaseTransport):
 class MockAsyncTransport(httpx.AsyncBaseTransport):
     async def handle_async_request(self, request: Request) -> Response:
         return create_response(request, 200)
+
+
+class TrackingByteStream(httpx.SyncByteStream):
+    def __init__(self) -> None:
+        self.close_count = 0
+
+    def __iter__(self) -> Generator[bytes, None, None]:
+        yield b"response body"
+
+    def close(self) -> None:
+        self.close_count += 1
+
+
+class TrackingAsyncByteStream(httpx.AsyncByteStream):
+    def __init__(self) -> None:
+        self.close_count = 0
+
+    async def __aiter__(self) -> AsyncGenerator[bytes, None]:
+        yield b"response body"
+
+    async def aclose(self) -> None:
+        await asyncio.sleep(0)
+        self.close_count += 1
 
 
 def test_successful_request(mock_responses: MockResponse) -> None:
@@ -842,6 +865,80 @@ def test_validate_response_async_callback_raises_for_sync_transport(mock_respons
             client.get("https://example.com")
 
 
+def test_validate_response_awaitable_result_raises_for_sync_transport(
+    mock_responses: MockResponse,
+    wrap_async_validator: Callable[
+        [Callable[[httpx.Response], Awaitable[None]]], Callable[[httpx.Response], Awaitable[None]]
+    ],
+) -> None:
+    mock_sleep, _ = mock_responses
+    validate = AsyncMock()
+    retry = Retry(total=3, validate_response=wrap_async_validator(validate), retry_on_exceptions=[TypeError])
+
+    with httpx.Client(transport=RetryTransport(retry=retry)) as client:
+        with pytest.raises(TypeError, match="validate_response must be a sync function"):
+            client.get("https://example.com")
+
+    validate.assert_not_awaited()
+    assert mock_sleep.call_count == 0
+
+
+def test_validate_response_awaitable_result_closes_stream_for_sync_transport(
+    wrap_async_validator: Callable[
+        [Callable[[httpx.Response], Awaitable[None]]], Callable[[httpx.Response], Awaitable[None]]
+    ],
+) -> None:
+    stream = TrackingByteStream()
+    send = Mock(return_value=Response(200, stream=stream))
+    retry = Retry(validate_response=wrap_async_validator(AsyncMock()))
+
+    with httpx.Client(transport=RetryTransport(transport=httpx.MockTransport(send), retry=retry)) as client:
+        with pytest.raises(TypeError, match="validate_response must be a sync function"):
+            client.get("https://example.com")
+
+    assert stream.close_count == 1
+    send.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retryable", [False, True], ids=["terminal-error", "retry"])
+async def test_async_validate_response_awaits_callback_result(
+    wrap_async_validator: Callable[
+        [Callable[[httpx.Response], Awaitable[None]]], Callable[[httpx.Response], Awaitable[None]]
+    ],
+    retryable: bool,
+) -> None:
+    requests = 0
+    validated: list[str] = []
+    error = httpx.ReadTimeout("result not ready") if retryable else ValueError("invalid result")
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        nonlocal requests
+        requests += 1
+        return httpx.Response(200, headers={"X-Result": "pending" if requests == 1 else "ready"})
+
+    async def validate(response: httpx.Response) -> None:
+        await asyncio.sleep(0)
+        assert response.request.url == "https://example.com/result"
+        validated.append(response.headers["X-Result"])
+        if response.headers["X-Result"] == "pending":
+            raise error
+
+    retry = Retry(total=2, validate_response=wrap_async_validator(validate))
+    transport = RetryTransport(transport=httpx.MockTransport(handle), retry=retry)
+    async with httpx.AsyncClient(transport=transport) as client:
+        if retryable:
+            response = await client.get("https://example.com/result")
+            assert response.headers["X-Result"] == "ready"
+        else:
+            with pytest.raises(ValueError, match="invalid result") as exc_info:
+                await client.get("https://example.com/result")
+            assert exc_info.value is error
+
+    assert requests == (2 if retryable else 1)
+    assert validated == (["pending", "ready"] if retryable else ["pending"])
+
+
 @pytest.mark.asyncio
 async def test_async_validate_response_retries_on_failure(mock_async_responses: AsyncMockResponse) -> None:
     mock_asleep, _ = mock_async_responses
@@ -936,3 +1033,113 @@ def test_validate_response_not_called_for_retryable_status(mock_responses: MockR
 
     assert response.status_code == 200
     assert validated == [200]
+
+
+@pytest.mark.parametrize("error", [ValueError("bad response"), KeyboardInterrupt()])
+def test_validate_response_terminal_error_closes_stream(error: BaseException) -> None:
+    stream = TrackingByteStream()
+    response = Response(200, stream=stream)
+    send = Mock(return_value=response)
+
+    def validate(actual_response: Response) -> None:
+        assert actual_response is response
+        raise error
+
+    transport = RetryTransport(transport=httpx.MockTransport(send), retry=Retry(validate_response=validate))
+    with httpx.Client(transport=transport) as client:
+        with pytest.raises(type(error)) as exc_info:
+            client.get("https://example.com")
+
+        assert exc_info.value is error
+        assert response.is_closed
+        assert stream.close_count == 1
+        send.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("async_validator", [False, True])
+async def test_async_validate_response_terminal_error_closes_stream(async_validator: bool) -> None:
+    stream = TrackingAsyncByteStream()
+    response = Response(200, stream=stream)
+    send = Mock(return_value=response)
+    error = ValueError("bad response")
+
+    def validate(actual_response: Response) -> None:
+        assert actual_response is response
+        raise error
+
+    async def avalidate(actual_response: Response) -> None:
+        validate(actual_response)
+
+    retry = Retry(validate_response=avalidate if async_validator else validate)
+    transport = RetryTransport(transport=httpx.MockTransport(send), retry=retry)
+    async with httpx.AsyncClient(transport=transport) as client:
+        with pytest.raises(ValueError) as exc_info:
+            await client.get("https://example.com")
+
+        assert exc_info.value is error
+        assert response.is_closed
+        assert stream.close_count == 1
+        send.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_async_validate_response_cancellation_closes_stream() -> None:
+    stream = TrackingAsyncByteStream()
+    response = Response(200, stream=stream)
+    send = Mock(return_value=response)
+    validating = asyncio.Event()
+
+    async def validate(actual_response: Response) -> None:
+        assert actual_response is response
+        validating.set()
+        await asyncio.Event().wait()
+
+    transport = RetryTransport(transport=httpx.MockTransport(send), retry=Retry(validate_response=validate))
+    async with httpx.AsyncClient(transport=transport) as client:
+        task = asyncio.create_task(client.get("https://example.com"))
+        await asyncio.wait_for(validating.wait(), timeout=5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert response.is_closed
+        assert stream.close_count == 1
+        send.assert_called_once()
+
+
+def test_validate_response_success_keeps_stream_open() -> None:
+    stream = TrackingByteStream()
+    response = Response(200, stream=stream)
+    validate = Mock()
+    transport = RetryTransport(
+        transport=httpx.MockTransport(lambda _: response), retry=Retry(validate_response=validate)
+    )
+    with httpx.Client(transport=transport) as client:
+        result = client.send(client.build_request("GET", "https://example.com"), stream=True)
+
+        validate.assert_called_once_with(response)
+        assert result is response
+        assert not response.is_closed
+        assert stream.close_count == 0
+        assert response.read() == b"response body"
+        assert stream.close_count == 1
+
+
+@pytest.mark.asyncio
+async def test_async_validate_response_success_keeps_stream_open() -> None:
+    stream = TrackingAsyncByteStream()
+    response = Response(200, stream=stream)
+    validate = AsyncMock()
+    transport = RetryTransport(
+        transport=httpx.MockTransport(lambda _: response), retry=Retry(validate_response=validate)
+    )
+    async with httpx.AsyncClient(transport=transport) as client:
+        result = await client.send(client.build_request("GET", "https://example.com"), stream=True)
+
+        validate.assert_awaited_once_with(response)
+        assert result is response
+        assert not response.is_closed
+        assert stream.close_count == 0
+        assert await response.aread() == b"response body"
+        assert stream.close_count == 1
