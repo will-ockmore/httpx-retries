@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-19
+
 ### Added
 - Support Trio during asynchronous retry sleeps, including backoff delays and cancellation ([#84](https://github.com/will-ockmore/httpx-retries/pull/84)).
+
+### Changed
+- `anyio` is now a runtime dependency (`anyio>=3.0`), used for asynchronous retry sleeps ([#84](https://github.com/will-ockmore/httpx-retries/pull/84)).
+- Synchronous requests now raise `TypeError` when `validate_response` returns an awaitable (for example an async callable object or a wrapper returning a coroutine); previously validation was silently skipped ([#85](https://github.com/will-ockmore/httpx-retries/pull/85)).
+- Empty `allowed_methods` and `status_forcelist` are now respected: `Retry(status_forcelist=[])` disables status-based retries and `Retry(allowed_methods=[])` disables retries for all methods, instead of falling back to the defaults ([#87](https://github.com/will-ockmore/httpx-retries/pull/87)).
 
 ### Fixed
 - Close the response stream when `validate_response` raises an error that will not be retried, including when an asynchronous validator is cancelled ([#83](https://github.com/will-ockmore/httpx-retries/pull/83)).
@@ -131,7 +138,8 @@ from `httpx.BaseTransport` and `httpx.AsyncBaseTransport`.
 ### Added
 - Initial release
 
-[Unreleased]: https://github.com/will-ockmore/httpx-retries/compare/0.6.0...HEAD
+[Unreleased]: https://github.com/will-ockmore/httpx-retries/compare/0.7.0...HEAD
+[0.7.0]: https://github.com/will-ockmore/httpx-retries/compare/0.6.0...0.7.0
 [0.6.0]: https://github.com/will-ockmore/httpx-retries/compare/0.5.0...0.6.0
 [0.5.0]: https://github.com/will-ockmore/httpx-retries/compare/0.4.6...0.5.0
 [0.3.0]: https://github.com/will-ockmore/httpx-retries/releases/tag/0.3.0
