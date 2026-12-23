@@ -358,6 +358,25 @@ def test_retry_validation_negative_attempts() -> None:
         Retry(attempts_made=-1)
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"total": float("nan")},
+        {"backoff_factor": float("nan")},
+        {"max_backoff_wait": float("nan")},
+        {"attempts_made": float("nan")},
+        {"total_timeout": float("nan")},
+        {"elapsed_sleep": float("nan")},
+    ],
+)
+def test_retry_validation_rejects_nan(kwargs: dict[str, Any]) -> None:
+    # NaN compares False against everything, so range checks written as
+    # `x < 0` used to let it through: a NaN total never exhausts and a
+    # NaN backoff_factor crashes time.sleep on the first retry.
+    with pytest.raises(ValueError, match="must be (non-negative|positive)"):
+        Retry(**kwargs)
+
+
 def test_method_case_insensitive() -> None:
     retry = Retry(allowed_methods=["get", "POST"])
     assert retry.is_retryable_method("GET")

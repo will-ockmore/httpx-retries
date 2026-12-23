@@ -115,19 +115,22 @@ class Retry:
         validate_response: Callable[[httpx.Response], None | Awaitable[None]] | None = None,
     ) -> None:
         """Initialize a new Retry instance."""
-        if total < 0:
+        # Comparisons are written so that NaN is rejected too: every
+        # comparison against NaN is False, so `x < 0` would let it through
+        # (a NaN total never exhausts, a NaN backoff crashes time.sleep).
+        if not total >= 0:
             raise ValueError("total must be non-negative")
-        if backoff_factor < 0:
+        if not backoff_factor >= 0:
             raise ValueError("backoff_factor must be non-negative")
-        if max_backoff_wait <= 0:
+        if not max_backoff_wait > 0:
             raise ValueError("max_backoff_wait must be positive")
         if not 0 <= backoff_jitter <= 1:
             raise ValueError("backoff_jitter must be between 0 and 1")
-        if attempts_made < 0:
+        if not attempts_made >= 0:
             raise ValueError("attempts_made must be non-negative")
-        if total_timeout is not None and total_timeout <= 0:
+        if total_timeout is not None and not total_timeout > 0:
             raise ValueError("total_timeout must be positive")
-        if elapsed_sleep < 0:
+        if not elapsed_sleep >= 0:
             raise ValueError("elapsed_sleep must be non-negative")
 
         self.total = total
