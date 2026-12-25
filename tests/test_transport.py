@@ -1143,3 +1143,66 @@ async def test_async_validate_response_success_keeps_stream_open() -> None:
         assert stream.close_count == 0
         assert await response.aread() == b"response body"
         assert stream.close_count == 1
+
+
+def test_transport_context_manager_forwards_lifecycle() -> None:
+    underlying = MagicMock(spec=httpx.BaseTransport)
+
+    def handle(request: Request) -> Response:
+        underlying.__enter__.assert_called_once_with()
+        return Response(200, request=request)
+
+    underlying.handle_request.side_effect = handle
+    error = ValueError("error in client context")
+    with pytest.raises(ValueError) as exc_info:
+        with httpx.Client(transport=RetryTransport(transport=underlying)) as client:
+            assert client.get("https://example.invalid").status_code == 200
+            raise error
+
+    assert exc_info.value is error
+    underlying.__exit__.assert_called_once()
+    exc_type, exc_value, traceback = underlying.__exit__.call_args.args
+    assert exc_type is ValueError
+    assert exc_value is error
+    assert traceback is not None
+    underlying.close.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_async_transport_context_manager_forwards_lifecycle() -> None:
+    underlying = MagicMock(spec=httpx.AsyncBaseTransport)
+
+    async def handle(request: Request) -> Response:
+        underlying.__aenter__.assert_awaited_once_with()
+        return Response(200, request=request)
+
+    underlying.handle_async_request.side_effect = handle
+    error = ValueError("error in client context")
+    with pytest.raises(ValueError) as exc_info:
+        async with httpx.AsyncClient(transport=RetryTransport(transport=underlying)) as client:
+            assert (await client.get("https://example.invalid")).status_code == 200
+            raise error
+
+    assert exc_info.value is error
+    underlying.__aexit__.assert_awaited_once()
+    exc_type, exc_value, traceback = underlying.__aexit__.await_args.args
+    assert exc_type is ValueError
+    assert exc_value is error
+    assert traceback is not None
+    underlying.aclose.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_transport_explicit_close_without_context_manager() -> None:
+    sync_transport = MagicMock(spec=httpx.BaseTransport)
+    async_transport = MagicMock(spec=httpx.AsyncBaseTransport)
+    with_sync = RetryTransport(transport=sync_transport)
+    with_async = RetryTransport(transport=async_transport)
+
+    with_sync.close()
+    await with_sync.aclose()
+    with_async.close()
+    await with_async.aclose()
+
+    sync_transport.close.assert_called_once_with()
+    async_transport.aclose.assert_awaited_once_with()
