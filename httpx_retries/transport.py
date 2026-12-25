@@ -197,6 +197,7 @@ class RetryTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
             response = _retry_operation(request, send_method, retry)
         else:
             response = self._sync_transport.handle_request(request)
+            response.extensions["retry"] = retry
 
         logger.debug("handle_request finished request=%s response=%s", request, response)
 
@@ -223,6 +224,7 @@ class RetryTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
             response = await _retry_operation_async(request, send_method, retry)
         else:
             response = await self._async_transport.handle_async_request(request)
+            response.extensions["retry"] = retry
 
         logger.debug("handle_async_request finished request=%s response=%s", request, response)
 

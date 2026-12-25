@@ -84,7 +84,9 @@ def retry_request(
         return client.send(request, **send_kwargs)
 
     if not retry.is_retryable_method(request.method):
-        return send(request)
+        response = send(request)
+        response.extensions["retry"] = retry
+        return response
 
     if retry.validate_response is not None and inspect.iscoroutinefunction(retry.validate_response):
         raise TypeError("validate_response must be a sync function when using a sync client")
@@ -142,6 +144,8 @@ async def aretry_request(
         return await client.send(request, **send_kwargs)
 
     if not retry.is_retryable_method(request.method):
-        return await send(request)
+        response = await send(request)
+        response.extensions["retry"] = retry
+        return response
 
     return await _retry_operation_async(request, send, retry)
