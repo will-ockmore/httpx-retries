@@ -394,3 +394,40 @@ def test_retry_request_validate_response_retries(mock_sleep: MagicMock) -> None:
     assert response.status_code == 200
     assert statuses == [200, 200, 200]
     assert mock_sleep.call_count == 2
+
+
+@pytest.mark.parametrize("use_helper", [False, True], ids=["transport", "helper"])
+def test_non_retryable_response_has_resolved_retry(use_helper: bool) -> None:
+    handler = MagicMock(return_value=httpx.Response(503, extensions={"marker": "preserved"}))
+    transport = httpx.MockTransport(handler)
+    retry = Retry(total=1)
+    with httpx.Client(transport=transport if use_helper else RetryTransport(transport=transport)) as client:
+        if use_helper:
+            response = retry_request(client, "POST", "https://example.com", extensions={"retry": retry})
+        else:
+            response = client.post("https://example.com", extensions={"retry": retry})
+
+    handler.assert_called_once()
+    assert response.status_code == 503
+    assert response.extensions["marker"] == "preserved"
+    assert response.extensions["retry"] is retry
+    assert retry.attempts_made == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_helper", [False, True], ids=["transport", "helper"])
+async def test_async_non_retryable_response_has_resolved_retry(use_helper: bool) -> None:
+    handler = AsyncMock(return_value=httpx.Response(503, extensions={"marker": "preserved"}))
+    transport = httpx.MockTransport(handler)
+    retry = Retry(total=1)
+    async with httpx.AsyncClient(transport=transport if use_helper else RetryTransport(transport=transport)) as client:
+        if use_helper:
+            response = await aretry_request(client, "POST", "https://example.com", extensions={"retry": retry})
+        else:
+            response = await client.post("https://example.com", extensions={"retry": retry})
+
+    handler.assert_awaited_once()
+    assert response.status_code == 503
+    assert response.extensions["marker"] == "preserved"
+    assert response.extensions["retry"] is retry
+    assert retry.attempts_made == 0
