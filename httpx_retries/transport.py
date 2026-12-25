@@ -2,6 +2,7 @@ import inspect
 import logging
 from collections.abc import Callable, Coroutine
 from functools import partial
+from types import TracebackType
 from typing import Any
 
 import httpx
@@ -157,6 +158,34 @@ class RetryTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
         else:
             self._sync_transport = httpx.HTTPTransport()
             self._async_transport = httpx.AsyncHTTPTransport()
+
+    def __enter__(self) -> "RetryTransport":
+        if self._sync_transport is not None:
+            self._sync_transport.__enter__()
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None = None,
+        exc_value: BaseException | None = None,
+        traceback: TracebackType | None = None,
+    ) -> None:
+        if self._sync_transport is not None:
+            self._sync_transport.__exit__(exc_type, exc_value, traceback)
+
+    async def __aenter__(self) -> "RetryTransport":
+        if self._async_transport is not None:
+            await self._async_transport.__aenter__()
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None = None,
+        exc_value: BaseException | None = None,
+        traceback: TracebackType | None = None,
+    ) -> None:
+        if self._async_transport is not None:
+            await self._async_transport.__aexit__(exc_type, exc_value, traceback)
 
     def close(self) -> None:
         """
