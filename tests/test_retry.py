@@ -449,6 +449,18 @@ def test_is_retry() -> None:
     assert exhausted_retry.is_retry("GET", 429, False) is False
 
 
+def test_is_retry_stops_after_last_attempt() -> None:
+    retry = Retry(total=1)
+    assert retry.is_retry("GET", 503, False)
+    assert not retry.increment().is_retry("GET", 503, False)
+
+
+def test_is_retry_respects_sleep_budget() -> None:
+    retry = Retry(total=3, total_timeout=1)
+    assert retry.is_retry("GET", 429, False)
+    assert not retry.copy_with(elapsed_sleep=1).is_retry("GET", 429, False)
+
+
 def test_is_retry_custom_configuration() -> None:
     retry = Retry(total=3, allowed_methods=["POST"], status_forcelist=[404])
     assert retry.is_retry("POST", 404, False) is True

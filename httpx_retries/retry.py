@@ -162,12 +162,10 @@ class Retry:
 
     def is_retry(self, method: str, status_code: int, has_retry_after: bool) -> bool:
         """
-        Check if a method and status code are retryable.
-
-        This functions identically to urllib3's `Retry.is_retry` method.
+        Check whether the response is retryable within the remaining attempt and sleep budgets.
         """
         return (
-            self.total > 0
+            not self.is_exhausted()
             and self.is_retryable_method(method)
             and self.is_retryable_status_code(status_code)
             and not has_retry_after
