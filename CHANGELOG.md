@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Close the response stream when `validate_response` raises an error that will not be retried, including when an asynchronous validator is cancelled ([#83](https://github.com/will-ockmore/httpx-retries/pull/83)).
 - Await response validator results from async callable objects, coroutine-returning wrappers, and custom awaitables; reject these results in synchronous requests instead of silently skipping validation ([#85](https://github.com/will-ockmore/httpx-retries/pull/85)).
 - Honor empty `allowed_methods` and `status_forcelist` iterables instead of restoring the default retry rules ([#87](https://github.com/will-ockmore/httpx-retries/pull/87)).
+- Return `max_backoff_wait` from `backoff_strategy` after 1024 or more attempts, instead of raising an `OverflowError`.
 
 ## [0.6.0] - 2026-07-06
 

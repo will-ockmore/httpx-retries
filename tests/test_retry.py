@@ -383,6 +383,21 @@ def test_backoff_with_partial_jitter() -> None:
     assert 1.0 <= backoff <= 2.0
 
 
+@pytest.mark.parametrize("backoff_factor", [1, 0.5])
+@pytest.mark.parametrize("backoff_jitter", [0, 0.5])
+def test_backoff_is_capped_after_many_attempts(backoff_factor: float, backoff_jitter: float) -> None:
+    # 2 ** 1024 is too large for a float
+    retry = Retry(
+        total=2000,
+        backoff_factor=backoff_factor,
+        backoff_jitter=backoff_jitter,
+        max_backoff_wait=5,
+        attempts_made=1024,
+    )
+
+    assert retry.backoff_strategy() == 5
+
+
 def test_zero_backoff_factor() -> None:
     retry = Retry(backoff_factor=0)
     retry = retry.increment()
