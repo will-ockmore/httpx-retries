@@ -231,7 +231,11 @@ class Retry:
             return 0.0
 
         # Calculate exponential backoff
-        backoff: float = self.backoff_factor * (2**self.attempts_made)
+        try:
+            backoff = self.backoff_factor * float(2**self.attempts_made)
+        except OverflowError:
+            # Too large for a float, so well past the cap
+            return self.max_backoff_wait
 
         # Apply jitter if configured
         if self.backoff_jitter > 0:
